@@ -109,7 +109,6 @@ function startApp() {
     };
   }
 
-  // Accounts for board orientation ('white' vs 'black')
   function coordsToSquare(clientX, clientY) {
     const m = getGridMetrics();
     const x = clientX - m.absLeft;
@@ -468,8 +467,8 @@ function startApp() {
     const wAccFinal = wCount > 0 ? (wAccSum / wCount).toFixed(1) : "100.0";
     const bAccFinal = bCount > 0 ? (bAccSum / bCount).toFixed(1) : "100.0";
 
-    if (whitePlayerNameEl) whitePlayerNameEl.textContent = playerColor === 'w' ? 'GuiMac1' : 'Stockfish';
-    if (blackPlayerNameEl) blackPlayerNameEl.textContent = playerColor === 'b' ? 'GuiMac1' : 'Stockfish';
+    if (whitePlayerNameEl) whitePlayerNameEl.textContent = playerColor === 'w' ? 'You' : 'Stockfish';
+    if (blackPlayerNameEl) blackPlayerNameEl.textContent = playerColor === 'b' ? 'You' : 'Stockfish';
     if (whiteAccuracyEl) whiteAccuracyEl.textContent = wAccFinal;
     if (blackAccuracyEl) blackAccuracyEl.textContent = bAccFinal;
 
@@ -825,14 +824,12 @@ function startApp() {
       }
     ];
 
-    // Orient board and eval bar to match chosen side
     board.orientation(playerColor === 'w' ? 'white' : 'black');
     board.start(false);
     if (evalBarContainerEl) {
       evalBarContainerEl.classList.toggle('flipped', playerColor === 'b');
     }
 
-    // Update promotion picker piece icons for White or Black
     const prefix = playerColor;
     if (promoImgQ) promoImgQ.src = `https://chessboardjs.com/img/chesspieces/wikipedia/${prefix}Q.png`;
     if (promoImgN) promoImgN.src = `https://chessboardjs.com/img/chesspieces/wikipedia/${prefix}N.png`;
@@ -841,7 +838,6 @@ function startApp() {
 
     updateEvalBar(20);
 
-    // If playing as Black, Stockfish makes White's first move automatically
     if (playerColor === 'b') {
       triggerEngineCalculation();
     } else {
@@ -940,7 +936,7 @@ function startApp() {
             return;
           }
 
-          const engineSide = game.turn(); // 'b' if player is White, 'w' if player is Black
+          const engineSide = game.turn();
           const from = moveStr.substring(0, 2);
           const to = moveStr.substring(2, 4);
           const promotion = moveStr.length > 4 ? moveStr[4] : 'q';
@@ -977,7 +973,6 @@ function startApp() {
 
   function onDragStart(source, piece) {
     if (isPromoting || isAnalysisMode || isGameOver || isThinking || game.turn() !== playerColor) return false;
-    // Only allow grabbing the player's chosen color
     if (piece[0] !== playerColor) return false;
   }
 
@@ -1076,7 +1071,6 @@ function startApp() {
     const sourcePiece = game.get(source);
     const promoRank = playerColor === 'w' ? '8' : '1';
 
-    // 1. Pawn Promotion Picker on the 8th rank (for White) or 1st rank (for Black)
     if (sourcePiece && sourcePiece.type === 'p' && target[1] === promoRank) {
       const previousFen = game.fen();
       const previewGame = new Chess(previousFen);
@@ -1096,7 +1090,6 @@ function startApp() {
       return;
     }
 
-    // 2. Legal Move Check (covers legal castling for both e1 and e8, en-passant, etc.)
     const legalTestGame = new Chess(game.fen());
     const legalMove = legalTestGame.move({ from: source, to: target });
     if (legalMove) {
@@ -1105,7 +1098,6 @@ function startApp() {
       return;
     }
 
-    // 3. Perform Illegal Teleport
     const previousFen = game.fen();
     const movingPiece = game.remove(source);
     const pLetter = pieceLetters[movingPiece.type] || '';
@@ -1116,7 +1108,6 @@ function startApp() {
     fenParts[1] = enemyColor;
     fenParts[3] = '-';
 
-    // Strip castling rights if King or starting Rooks were teleported away
     if (playerColor === 'w') {
       if (movingPiece.type === 'k') fenParts[2] = fenParts[2].replace(/[KQ]/g, '') || '-';
       else if (source === 'h1') fenParts[2] = fenParts[2].replace('K', '') || '-';
@@ -1263,4 +1254,5 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', startApp);
 } else {
   startApp();
+}
 }
