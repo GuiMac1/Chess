@@ -12,6 +12,10 @@ function startApp() {
   let selectedSquare = null;
   let analysisIndex = 0;
   let latestWhiteCp = 20;
+  let showBestArrow = true;
+  let latestBestMoveArrow = null;
+  let isVerifyingSacrifices = false;
+  let sacrificeVerifyQueue = [];
   let summarySpeechText = "You warped reality and defeated Stockfish! Let's review the chaos.";
 
   // --- Chess.com Style Web Audio Sound Engine ---
@@ -161,7 +165,8 @@ function startApp() {
       moveArrow: null,
       evalCp: 20,
       mateIn: null,
-      classification: null
+      classification: null,
+      engineVerifiedSacrifice: null
     }
   ];
 
@@ -170,6 +175,7 @@ function startApp() {
   const resetBtn = document.getElementById('resetBtn');
   const fullscreenBtn = document.getElementById('fullscreenBtn');
   const openAnalysisBtn = document.getElementById('openAnalysisBtn');
+  const liveMoveListEl = document.getElementById('liveMoveList');
 
   // Side selector buttons
   const playWhiteBtn = document.getElementById('playWhiteBtn');
@@ -214,6 +220,7 @@ function startApp() {
   const reviewMovesViewEl = document.getElementById('reviewMovesView');
   const engineScorePillEl = document.getElementById('engineScorePill');
   const engineBestMoveEl = document.getElementById('engineBestMove');
+  const toggleBestArrowBtn = document.getElementById('toggleBestArrowBtn');
   const moveListEl = document.getElementById('moveList');
   const boardBadgeEl = document.getElementById('boardBadge');
 
@@ -232,6 +239,64 @@ function startApp() {
   let systemArrows = [];
   let rightDragStartSquare = null;
   let leftMouseDownSquare = null;
+
+  // --- Live Move List During Active Gameplay ---
+  function renderLiveMoveList() {
+    if (!liveMoveListEl) return;
+    liveMoveListEl.innerHTML = '';
+
+    for (let i = 1; i < moveHistory.length; i += 2) {
+      const moveNum = Math.ceil(i / 2);
+      const wEntry = moveHistory[i];
+      const bEntry = moveHistory[i + 1];
+
+      const row = document.createElement('div');
+      row.className = 'move-row';
+
+      const numSpan = document.createElement('span');
+      numSpan.className = 'move-num';
+      numSpan.textContent = `${moveNum}.`;
+      row.appendChild(numSpan);
+
+      const wCell = document.createElement('div');
+      wCell.className = 'move-cell';
+      wCell.innerHTML = `<span>${wEntry.label}</span>${wEntry.isTeleport ? '<span class="class-badge cls-warp">⚡</span>' : ''}`;
+      row.appendChild(wCell);
+
+      if (bEntry) {
+        const bCell = document.createElement('div');
+        bCell.className = 'move-cell';
+        bCell.innerHTML = `<span>${bEntry.label}</span>${bEntry.isTeleport ? '<span class="class-badge cls-warp">⚡</span>' : ''}`;
+        row.appendChild(bCell);
+      } else {
+        row.appendChild(document.createElement('div'));
+      }
+
+      liveMoveListEl.appendChild(row);
+    }
+
+    liveMoveListEl.scrollTop = liveMoveListEl.scrollHeight;
+  }
+
+  function refreshSystemArrows() {
+    systemArrows = [];
+    const currentEntry = moveHistory[analysisIndex];
+    if (currentEntry && currentEntry.moveArrow) {
+      systemArrows.push({
+        from: currentEntry.moveArrow.from,
+        to: currentEntry.moveArrow.to,
+        color: currentEntry.isTeleport ? 'rgba(236, 72, 153, 0.75)' : 'rgba(59, 130, 246, 0.7)'
+      });
+    }
+    if (showBestArrow && latestBestMoveArrow) {
+      systemArrows.push({
+        from: latestBestMoveArrow.from,
+        to: latestBestMoveArrow.to,
+        color: 'rgba(129, 182, 76, 0.9)'
+      });
+    }
+    renderAnnotations();
+  }
 
   // Helper: Returns true if the specified color's King is currently under attack
   function isKingStillInCheck(tempGame, color) {
@@ -659,7 +724,6 @@ function startApp() {
     const afterBoard = new Chess(currFen);
     const enemySide = side === 'w' ? 'b' : 'w';
 
-    // 1. Direct material sacrifice on capture (e.g., Queen takes defended Rook/Bishop/Knight)
     let prevOwnMat = 0, prevEnemyMat = 0;
     let currOwnMat = 0, currEnemyMat = 0;
     const files = 'abcdefgh';
@@ -683,18 +747,16 @@ function startApp() {
     const ownMatLost = prevOwnMat - currOwnMat;
     const enemyMatLost = prevEnemyMat - currEnemyMat;
 
-    // Only counts as a real piece sacrifice if at least a minor piece (3+ points) was given up
     if (ownMatLost - enemyMatLost >= 2) {
       return true;
     }
 
-    // 2. Check if a high-value piece (N, B, R, Q) was placed on an attacked square
     const movedPiece = afterBoard.get(moveArrow.to);
     if (!movedPiece || movedPiece.color !== side || movedPiece.type === 'p' || movedPiece.type === 'k') {
       return false;
     }
 
-    const movedVal = pieceValues[movedPiece.type]; // Must be >= 3 (Knight, Bishop, Rook, or Queen)
+    const movedVal = pieceValues[movedPiece.type];
 
     const enemyTurnFen = afterBoard.fen().split(' ');
     enemyTurnFen[1] = enemySide;
@@ -708,10 +770,9 @@ function startApp() {
     const attackers = enemyMoves.filter(m => m.to === moveArrow.to);
 
     if (attackers.length === 0) {
-      return false; // Not attacked at all — not a sacrifice
+      return false;
     }
 
-    // Find lowest-value enemy attacker
     let lowestAttackerVal = 99;
     attackers.forEach(att => {
       const val = pieceValues[att.piece] || 99;
@@ -720,12 +781,10 @@ function startApp() {
       }
     });
 
-    // Case A: Offered to a strictly lower-value attacker (e.g., Rook/Queen offered to Pawn/Knight/Bishop)
     if (lowestAttackerVal < movedVal) {
       return true;
     }
 
-    // Case B: Completely undefended minor/major piece left on an attacked square
     const captureMove = enemyAttackBoard.move({
       from: attackers[0].from,
       to: moveArrow.to,
@@ -735,11 +794,88 @@ function startApp() {
     if (captureMove) {
       const recaptureMoves = enemyAttackBoard.moves({ verbose: true }).filter(m => m.to === moveArrow.to);
       if (recaptureMoves.length === 0) {
-        return true; // Undefended piece sacrifice!
+        return true;
       }
     }
 
     return false;
+  }
+
+  // --- Engine-Verified Sacrifice Check ---
+  // Queries Stockfish on candidate sacrifice moves to confirm engine approval before awarding Brilliant
+  function verifySacrificesWithEngine(onComplete) {
+    const candidates = [];
+    for (let i = 1; i < moveHistory.length; i++) {
+      const prev = moveHistory[i - 1];
+      const curr = moveHistory[i];
+      if (isChessComSacrifice(prev.fen, curr.fen, curr.moveArrow, curr.side)) {
+        candidates.push({ index: i, entry: curr });
+      }
+    }
+
+    if (!stockfish || candidates.length === 0) {
+      onComplete();
+      return;
+    }
+
+    isVerifyingSacrifices = true;
+    sacrificeVerifyQueue = candidates.slice();
+    if (coachSpeechEl) {
+      coachSpeechEl.textContent = "Verifying piece sacrifices with Stockfish...";
+    }
+
+    const runNextCandidate = () => {
+      if (sacrificeVerifyQueue.length === 0) {
+        isVerifyingSacrifices = false;
+        onComplete();
+        return;
+      }
+      const item = sacrificeVerifyQueue.shift();
+      stockfish.postMessage('stop');
+      stockfish.postMessage('position fen ' + item.entry.fen);
+      stockfish.postMessage('go depth 10');
+    };
+
+    verifySacrificesWithEngine._currentItem = null;
+    verifySacrificesWithEngine._step = () => {
+      if (sacrificeVerifyQueue.length === 0) {
+        isVerifyingSacrifices = false;
+        onComplete();
+        return;
+      }
+      const currentItem = sacrificeVerifyQueue[0];
+      verifySacrificesWithEngine._currentItem = currentItem;
+      stockfish.postMessage('stop');
+      stockfish.postMessage('position fen ' + currentItem.entry.fen);
+      stockfish.postMessage('go depth 10');
+    };
+
+    verifySacrificesWithEngine._finishCurrent = (verifiedCp, verifiedMate) => {
+      const currentItem = verifySacrificesWithEngine._currentItem;
+      if (currentItem) {
+        if (verifiedMate !== null) {
+          currentItem.entry.mateIn = verifiedMate;
+          currentItem.entry.evalCp = verifiedMate > 0 ? 10000 : -10000;
+        } else if (verifiedCp !== null) {
+          currentItem.entry.evalCp = verifiedCp;
+          currentItem.entry.mateIn = null;
+        }
+        const prevEntry = moveHistory[currentItem.index - 1];
+        const side = currentItem.entry.side;
+        const prevWin = side === 'w' ? cpToWinPercent(prevEntry.evalCp) : (100 - cpToWinPercent(prevEntry.evalCp));
+        const newWin = side === 'w' ? cpToWinPercent(currentItem.entry.evalCp) : (100 - cpToWinPercent(currentItem.entry.evalCp));
+        const winLoss = Math.max(0, prevWin - newWin);
+        const leadsToForcedMate = currentItem.entry.mateIn !== null &&
+          ((side === 'w' && currentItem.entry.mateIn > 0) || (side === 'b' && currentItem.entry.mateIn < 0));
+
+        currentItem.entry.engineVerifiedSacrifice = Boolean(leadsToForcedMate || (winLoss <= 2.5 && newWin >= 52));
+      }
+      sacrificeVerifyQueue.shift();
+      verifySacrificesWithEngine._step();
+    };
+
+    runNextCandidate();
+    verifySacrificesWithEngine._step();
   }
 
   function classifyMove(prevEntry, currEntry) {
@@ -753,10 +889,13 @@ function startApp() {
     const gain = newWin - prevWin;
     const winLoss = Math.max(0, prevWin - newWin);
 
-    // 1. Brilliant (!!) = Sacrificing a valuable piece (N, B, R, Q) to set up a checkmate attack or winning tactic/fork
+    // 1. Brilliant (!!) = Engine-verified sacrifice of a valuable piece (N, B, R, Q) for an attack/mate/fork
     const isSacrifice = isChessComSacrifice(prevEntry.fen, currEntry.fen, currEntry.moveArrow, side);
     const leadsToForcedMate = currEntry.mateIn !== null && ((side === 'w' && currEntry.mateIn > 0) || (side === 'b' && currEntry.mateIn < 0));
-    const qualifiesAsBrilliant = isSacrifice && (leadsToForcedMate || (winLoss <= 2.5 && newWin >= 52));
+    const engineApproved = currEntry.engineVerifiedSacrifice !== null
+      ? currEntry.engineVerifiedSacrifice
+      : (leadsToForcedMate || (winLoss <= 2.5 && newWin >= 52));
+    const qualifiesAsBrilliant = isSacrifice && engineApproved;
 
     if (isTeleport) {
       if (qualifiesAsBrilliant) {
@@ -768,8 +907,8 @@ function startApp() {
           txtCss: 'txt-illegal-brilliant',
           color: '#ec4899',
           desc: leadsToForcedMate
-            ? 'Brilliant illegal sacrifice! You offered a piece to force checkmate!'
-            : 'Brilliant illegal sacrifice! You offered material to set up a winning tactic!'
+            ? 'Engine-verified illegal sacrifice! You offered a piece to force checkmate!'
+            : 'Engine-verified illegal sacrifice! You offered material to set up a winning tactic!'
         };
       }
       return {
@@ -792,8 +931,8 @@ function startApp() {
         txtCss: 'txt-brilliant',
         color: '#1baca6',
         desc: leadsToForcedMate
-          ? 'Brilliant sacrifice! You offered a piece to force a checkmate attack!'
-          : 'Brilliant sacrifice! You offered a piece to win back more value!'
+          ? 'Engine-verified sacrifice! You offered a piece to force a checkmate attack!'
+          : 'Engine-verified sacrifice! You offered a piece to win back more value!'
       };
     }
 
@@ -1050,10 +1189,13 @@ function startApp() {
     clearPremoves(false);
     hideGameOverScreen();
     if (analysisPanelEl) analysisPanelEl.classList.remove('hidden');
+    if (liveMoveListEl) liveMoveListEl.classList.add('hidden');
     if (undoBtn) undoBtn.classList.add('hidden');
 
-    computeGameReviewStats();
-    showSummaryScreen();
+    verifySacrificesWithEngine(() => {
+      computeGameReviewStats();
+      showSummaryScreen();
+    });
   }
 
   function showSummaryScreen() {
@@ -1086,10 +1228,14 @@ function startApp() {
 
   function exitAnalysisMode() {
     isAnalysisMode = false;
+    isVerifyingSacrifices = false;
+    sacrificeVerifyQueue = [];
+    latestBestMoveArrow = null;
     systemArrows = [];
     renderAnnotations();
     highlightLastMoveSquares(null, null);
     if (analysisPanelEl) analysisPanelEl.classList.add('hidden');
+    if (liveMoveListEl) liveMoveListEl.classList.remove('hidden');
     if (openAnalysisBtn) openAnalysisBtn.classList.add('hidden');
     if (undoBtn) undoBtn.classList.remove('hidden');
   }
@@ -1187,15 +1333,8 @@ function startApp() {
     updateEvalBar(entry.evalCp, entry.mateIn);
     drawEvalGraph();
 
-    systemArrows = [];
-    if (entry.moveArrow) {
-      systemArrows.push({
-        from: entry.moveArrow.from,
-        to: entry.moveArrow.to,
-        color: entry.isTeleport ? 'rgba(236, 72, 153, 0.8)' : 'rgba(59, 130, 246, 0.75)'
-      });
-    }
-    renderAnnotations();
+    latestBestMoveArrow = null;
+    refreshSystemArrows();
 
     if (game.in_checkmate()) {
       if (engineBestMoveEl) engineBestMoveEl.textContent = "Checkmate!";
@@ -1250,9 +1389,11 @@ function startApp() {
         moveArrow: null,
         evalCp: 20,
         mateIn: null,
-        classification: null
+        classification: null,
+        engineVerifiedSacrifice: null
       }
     ];
+    renderLiveMoveList();
 
     board.orientation(playerColor === 'w' ? 'white' : 'black');
     board.start(false);
@@ -1301,7 +1442,6 @@ function startApp() {
     const pieceLetters = { p: '', n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
     const promoRank = playerColor === 'w' ? '8' : '1';
 
-    // 1. Pawn Promotion (Enforces resolving check first)
     if (sourcePiece.type === 'p' && target[1] === promoRank) {
       const previousFen = game.fen();
       const previewGame = new Chess(previousFen);
@@ -1326,7 +1466,6 @@ function startApp() {
       return true;
     }
 
-    // 2. Legal Move Check (Covers legal castling, normal moves, captures, and check validation)
     const legalTestGame = new Chess(game.fen());
     const legalMove = legalTestGame.move({ from: source, to: target });
     if (legalMove) {
@@ -1336,7 +1475,6 @@ function startApp() {
       return true;
     }
 
-    // 3. Chaos Castling (Works even if pieces are in the way or castling rights were lost earlier)
     const isWhiteCastle = playerColor === 'w' && sourcePiece.type === 'k' && source === 'e1' && (target === 'g1' || target === 'c1');
     const isBlackCastle = playerColor === 'b' && sourcePiece.type === 'k' && source === 'e8' && (target === 'g8' || target === 'c8');
 
@@ -1378,7 +1516,6 @@ function startApp() {
       }
     }
 
-    // 4. Teleport Move (Blocked if your King remains or moves into check!)
     const previousFen = game.fen();
     const movingPiece = game.remove(source);
     const pLetter = pieceLetters[movingPiece.type] || '';
@@ -1420,8 +1557,26 @@ function startApp() {
       const blob = new Blob([scriptText], { type: 'application/javascript' });
       stockfish = new Worker(URL.createObjectURL(blob));
 
+      let verifyTempCp = null;
+      let verifyTempMate = null;
+
       stockfish.onmessage = function(event) {
         const line = event.data;
+
+        if (isVerifyingSacrifices && line.startsWith('info') && line.includes('score')) {
+          const currentItem = verifySacrificesWithEngine._currentItem;
+          const turnMultiplier = currentItem && currentItem.entry.fen.split(' ')[1] === 'w' ? 1 : -1;
+          const mateMatch = line.match(/score mate (-?\d+)/);
+          const cpMatch = line.match(/score cp (-?\d+)/);
+          if (mateMatch) {
+            verifyTempMate = parseInt(mateMatch[1], 10) * turnMultiplier;
+            verifyTempCp = null;
+          } else if (cpMatch) {
+            verifyTempCp = parseInt(cpMatch[1], 10) * turnMultiplier;
+            verifyTempMate = null;
+          }
+          return;
+        }
 
         if ((isThinking || isAnalysisMode) && line.startsWith('info') && line.includes('score')) {
           const turnMultiplier = game.turn() === 'w' ? 1 : -1;
@@ -1452,6 +1607,17 @@ function startApp() {
         if (line.startsWith('bestmove')) {
           const moveStr = line.split(' ')[1];
 
+          if (isVerifyingSacrifices) {
+            const doneCp = verifyTempCp;
+            const doneMate = verifyTempMate;
+            verifyTempCp = null;
+            verifyTempMate = null;
+            if (typeof verifySacrificesWithEngine._finishCurrent === 'function') {
+              verifySacrificesWithEngine._finishCurrent(doneCp, doneMate);
+            }
+            return;
+          }
+
           if (isAnalysisMode) {
             if (moveStr && moveStr !== '(none)') {
               const from = moveStr.substring(0, 2);
@@ -1460,22 +1626,8 @@ function startApp() {
               if (engineBestMoveEl) {
                 engineBestMoveEl.textContent = `Best (${side}): ${from} → ${to}`;
               }
-
-              const currentEntry = moveHistory[analysisIndex];
-              systemArrows = [];
-              if (currentEntry && currentEntry.moveArrow) {
-                systemArrows.push({
-                  from: currentEntry.moveArrow.from,
-                  to: currentEntry.moveArrow.to,
-                  color: currentEntry.isTeleport ? 'rgba(236, 72, 153, 0.75)' : 'rgba(59, 130, 246, 0.7)'
-                });
-              }
-              systemArrows.push({
-                from,
-                to,
-                color: 'rgba(129, 182, 76, 0.9)'
-              });
-              renderAnnotations();
+              latestBestMoveArrow = { from, to };
+              refreshSystemArrows();
             }
             return;
           }
@@ -1515,8 +1667,10 @@ function startApp() {
             moveArrow: { from, to },
             evalCp: isMate ? (engineSide === 'w' ? 10000 : -10000) : latestWhiteCp,
             mateIn: isMate ? (engineSide === 'w' ? 1 : -1) : null,
-            classification: null
+            classification: null,
+            engineVerifiedSacrifice: null
           });
+          renderLiveMoveList();
 
           isThinking = false;
 
@@ -1530,7 +1684,6 @@ function startApp() {
             playChessSound('move');
           }
 
-          // Execute the next queued premove immediately if valid & gets out of any check
           if (!isGameOver && premoveQueue.length > 0) {
             const nextPm = premoveQueue.shift();
             const pieceAtFrom = game.get(nextPm.from);
@@ -1582,8 +1735,10 @@ function startApp() {
       moveArrow: { from, to },
       evalCp: isMate ? (playerColor === 'w' ? 10000 : -10000) : latestWhiteCp,
       mateIn: isMate ? (playerColor === 'w' ? 1 : -1) : null,
-      classification: null
+      classification: null,
+      engineVerifiedSacrifice: null
     });
+    renderLiveMoveList();
 
     if (isMate) {
       updateEvalBar(0, playerColor === 'w' ? 1 : -1);
@@ -1747,6 +1902,7 @@ function startApp() {
 
       const targetEntry = moveHistory[moveHistory.length - 1];
       game.load(targetEntry.fen);
+      renderLiveMoveList();
       syncBoardAndPremoveUI();
       updateEvalBar(targetEntry.evalCp, targetEntry.mateIn);
       playChessSound('move');
@@ -1763,6 +1919,14 @@ function startApp() {
         document.exitFullscreen();
         fullscreenBtn.textContent = "Fullscreen";
       }
+    };
+  }
+
+  if (toggleBestArrowBtn) {
+    toggleBestArrowBtn.onclick = () => {
+      showBestArrow = !showBestArrow;
+      toggleBestArrowBtn.classList.toggle('active', showBestArrow);
+      refreshSystemArrows();
     };
   }
 
