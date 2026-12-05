@@ -12,6 +12,127 @@ function startApp() {
   let latestWhiteCp = 20;
   let summarySpeechText = "You warped reality and defeated Stockfish! Let's review the chaos.";
 
+  // --- Chess.com Style Web Audio Sound Engine ---
+  let audioCtx = null;
+
+  function ensureAudioContext() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  function playChessSound(type) {
+    try {
+      ensureAudioContext();
+      if (!audioCtx) return;
+
+      const now = audioCtx.currentTime;
+
+      if (type === 'move' || type === 'teleport') {
+        // Crisp wooden pop sound like Chess.com
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+
+        const startFreq = type === 'teleport' ? 420 : 320;
+        const endFreq = type === 'teleport' ? 145 : 110;
+
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.065);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.32, now + 0.008);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      } else if (type === 'capture') {
+        // Sharper percussive capture snap
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(65, now + 0.09);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.42, now + 0.006);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else if (type === 'check') {
+        // Crisp two-tone check alert
+        [587.33, 880].forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          const t = now + idx * 0.06;
+
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(0.22, t + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + 0.15);
+        });
+      } else if (type === 'checkmate-win') {
+        // Triumphant Chess.com-style victory chord arpeggio (C5 - E5 - G5 - C6)
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'triangle';
+          const t = now + idx * 0.075;
+
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(0.25, t + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + 0.48);
+        });
+      } else if (type === 'checkmate-loss') {
+        // Low descending two-note defeat sound
+        const notes = [311.13, 220.00];
+        notes.forEach((freq, idx) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sawtooth';
+          const t = now + idx * 0.16;
+
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.001, t);
+          gain.gain.linearRampToValueAtTime(0.14, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + 0.4);
+        });
+      }
+    } catch (e) {
+      // Ignore audio errors if blocked by browser policy
+    }
+  }
+
   let moveHistory = [
     {
       fen: game.fen(),
@@ -739,6 +860,18 @@ function startApp() {
     game.load(entry.fen);
     board.position(entry.fen, false);
 
+    if (index > 0) {
+      if (entry.mateIn !== null && Math.abs(entry.mateIn) === 1) {
+        playChessSound('checkmate-win');
+      } else if (game.in_check()) {
+        playChessSound('check');
+      } else if (entry.label.includes('x')) {
+        playChessSound('capture');
+      } else {
+        playChessSound(entry.isTeleport ? 'teleport' : 'move');
+      }
+    }
+
     if (moveListEl) {
       moveListEl.querySelectorAll('.move-cell').forEach(cell => {
         const isCurrent = parseInt(cell.dataset.index, 10) === analysisIndex;
@@ -846,6 +979,7 @@ function startApp() {
   }
 
   function setPlayerSide(color) {
+    ensureAudioContext();
     if (playerColor === color && moveHistory.length === 1 && !isThinking) return;
     playerColor = color;
     if (playWhiteBtn) playWhiteBtn.classList.toggle('active', color === 'w');
@@ -926,6 +1060,7 @@ function startApp() {
             isThinking = false;
             if (game.in_check()) {
               updateEvalBar(0, playerColor === 'w' ? 1 : -1);
+              playChessSound('checkmate-win');
               setStatus("Checkmate! You win!", "#facc15");
               showGameOverScreen("👑", "Checkmate!", "You outsmarted Stockfish with pure teleportation.", "#facc15");
             } else {
@@ -940,6 +1075,7 @@ function startApp() {
           const from = moveStr.substring(0, 2);
           const to = moveStr.substring(2, 4);
           const promotion = moveStr.length > 4 ? moveStr[4] : 'q';
+          const wasCapture = Boolean(game.get(to));
 
           const moveObj = game.move({ from, to, promotion });
           const isMate = game.in_checkmate();
@@ -957,6 +1093,18 @@ function startApp() {
 
           board.position(game.fen());
           isThinking = false;
+
+          // Play appropriate sound for Stockfish's move
+          if (isMate) {
+            playChessSound('checkmate-loss');
+          } else if (game.in_check()) {
+            playChessSound('check');
+          } else if (wasCapture) {
+            playChessSound('capture');
+          } else {
+            playChessSound('move');
+          }
+
           updateStatus();
         }
       };
@@ -972,11 +1120,12 @@ function startApp() {
   }
 
   function onDragStart(source, piece) {
+    ensureAudioContext();
     if (isPromoting || isAnalysisMode || isGameOver || isThinking || game.turn() !== playerColor) return false;
     if (piece[0] !== playerColor) return false;
   }
 
-  function triggerStockfishTurn(moveLabel, isTeleport, from, to) {
+  function triggerStockfishTurn(moveLabel, isTeleport, from, to, wasCapture = false) {
     clearUserAnnotations();
     const isMate = game.in_checkmate();
 
@@ -994,9 +1143,18 @@ function startApp() {
     if (isMate) {
       updateEvalBar(0, playerColor === 'w' ? 1 : -1);
       board.position(game.fen());
+      playChessSound('checkmate-win');
       setStatus("Checkmate! You win!", "#facc15");
       showGameOverScreen("👑", "Checkmate!", "You checkmated Stockfish!", "#facc15");
       return;
+    }
+
+    if (game.in_check()) {
+      playChessSound('check');
+    } else if (wasCapture) {
+      playChessSound('capture');
+    } else {
+      playChessSound(isTeleport ? 'teleport' : 'move');
     }
 
     if (game.in_stalemate()) {
@@ -1023,7 +1181,7 @@ function startApp() {
     if (legalMove) {
       game.load(tempGame.fen());
       board.position(game.fen());
-      triggerStockfishTurn(legalMove.san, false, source, target);
+      triggerStockfishTurn(legalMove.san, false, source, target, hadTargetPiece);
       return;
     }
 
@@ -1047,7 +1205,7 @@ function startApp() {
     board.position(game.fen());
     const promoLetters = { q: 'Q', n: 'N', b: 'B', r: 'R' };
     const prefix = hadTargetPiece ? `${source[0]}x${target}` : target;
-    triggerStockfishTurn(`${prefix}=${promoLetters[promoType]}`, true, source, target);
+    triggerStockfishTurn(`${prefix}=${promoLetters[promoType]}`, true, source, target, hadTargetPiece);
   }
 
   promoButtons.forEach(btn => {
@@ -1062,6 +1220,8 @@ function startApp() {
 
     const enemyColor = playerColor === 'w' ? 'b' : 'w';
     const targetPiece = game.get(target);
+    const wasCapture = Boolean(targetPiece);
+
     if (targetPiece && targetPiece.type === 'k' && targetPiece.color === enemyColor) {
       setStatus(`Can't teleport directly onto ${enemyColor === 'b' ? "Black's" : "White's"} King!`, "#f87171");
       return 'snapback';
@@ -1083,7 +1243,7 @@ function startApp() {
         source,
         target,
         previousFen,
-        hadTargetPiece: Boolean(targetPiece)
+        hadTargetPiece: wasCapture
       };
       if (promoOverlayEl) promoOverlayEl.classList.remove('hidden');
       setStatus("Choose a piece to promote to!", "#facc15");
@@ -1094,7 +1254,7 @@ function startApp() {
     const legalMove = legalTestGame.move({ from: source, to: target });
     if (legalMove) {
       game.load(legalTestGame.fen());
-      triggerStockfishTurn(legalMove.san, false, source, target);
+      triggerStockfishTurn(legalMove.san, false, source, target, wasCapture || Boolean(legalMove.captured));
       return;
     }
 
@@ -1125,8 +1285,8 @@ function startApp() {
       return 'snapback';
     }
 
-    const moveNotation = targetPiece ? `${pLetter}x${target}` : `${pLetter}${target}`;
-    triggerStockfishTurn(moveNotation, true, source, target);
+    const moveNotation = wasCapture ? `${pLetter}x${target}` : `${pLetter}${target}`;
+    triggerStockfishTurn(moveNotation, true, source, target, wasCapture);
   }
 
   function onSnapEnd() {
@@ -1196,6 +1356,7 @@ function startApp() {
       game.load(targetEntry.fen);
       board.position(targetEntry.fen);
       updateEvalBar(targetEntry.evalCp, targetEntry.mateIn);
+      playChessSound('move');
       updateStatus();
     };
   }
