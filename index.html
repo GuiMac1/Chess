@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Chess agaisnt stockfish</title>
+    <link rel="stylesheet" href="./style.css">
+
+  </head>
+    
+  <body>
+  <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+
+<div class="container">
+  <h2>Chaos Chess vs. Stockfish</h2>
+  <p class="subtitle">Teleport any white piece anywhere. Stockfish plays by the rules.</p>
+  
+  <div class="game-area">
+    <!-- Evaluation Bar -->
+    <div class="eval-bar-container" title="Position Evaluation">
+      <div id="evalFill" class="eval-fill" style="height: 50%;"></div>
+      <span id="evalText" class="eval-text">0.0</span>
+    </div>
+
+    <div class="board-wrapper">
+      <div id="board"></div>
+
+      <!-- Game Over / Checkmate Overlay -->
+      <div id="gameOverOverlay" class="overlay hidden">
+        <div class="modal">
+          <div id="modalIcon" class="modal-icon">👑</div>
+          <h3 id="modalTitle">Checkmate!</h3>
+          <p id="modalMessage">You defeated Stockfish!</p>
+          <div class="modal-buttons">
+            <button id="playAgainBtn">Play Again</button>
+            <button id="closeModalBtn" class="secondary-btn">View Board</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <div class="controls">
+    <div id="status">Your turn (White) - Drag anywhere!</div>
+    <div class="btn-group">
+      <button id="undoBtn" class="secondary-btn">Undo</button>
+      <button id="resetBtn">Reset Board</button>
+    </div>
+  </div>
+</div>
+    <script  src="./script.js"></script>
+
+  </body>
+  
+</html>
