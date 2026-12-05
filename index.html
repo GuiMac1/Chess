@@ -105,8 +105,10 @@
     #board > div { margin: 0 auto !important; }
     .square-highlight { box-shadow: inset 0 0 0 100px rgba(235, 97, 80, 0.65) !important; }
     .last-move-sq { box-shadow: inset 0 0 0 100px rgba(245, 246, 130, 0.42) !important; }
+    /* Selected piece square for click-to-move */
+    .selected-sq { box-shadow: inset 0 0 0 100px rgba(245, 246, 130, 0.55) !important; }
     /* Chess.com Red Pre-move Square Highlight */
-    .premove-sq { box-shadow: inset 0 0 0 100px rgba(244, 63, 94, 0.58) !important; }
+    .premove-sq { box-shadow: inset 0 0 0 100px rgba(244, 63, 94, 0.62) !important; }
     .board-badge {
       position: absolute;
       min-width: 24px; height: 24px; padding: 0 5px;
@@ -278,7 +280,7 @@
 <body>
   <div class="container">
     <h2>Chaos Chess vs. Stockfish</h2>
-    <p class="subtitle">Left-drag to teleport (even during Stockfish's turn to pre-move). Right-click to cancel or draw arrows.</p>
+    <p class="subtitle">Drag or click to move & premove. Right-click to cancel premoves or draw arrows.</p>
 
     <div class="side-selector">
       <span class="side-label">Play as:</span>
@@ -416,7 +418,7 @@
     </div>
     
     <div class="controls">
-      <div id="status">Your turn (White) - Drag anywhere!</div>
+      <div id="status">Your turn (White) - Drag or click anywhere!</div>
       <div class="btn-group">
         <button id="undoBtn" class="secondary-btn">Undo</button>
         <button id="openAnalysisBtn" class="analyze-btn hidden">Game Review</button>
@@ -437,7 +439,8 @@
       let isAnalysisMode = false;
       let isPromoting = false;
       let pendingPromotion = null;
-      let queuedPremove = null; // { from, to }
+      let premoveQueue = []; // Queue of { from, to } premoves like Chess.com
+      let selectedSquare = null; // For click-to-move
       let analysisIndex = 0;
       let latestWhiteCp = 20;
       let summarySpeechText = "You warped reality and defeated Stockfish! Let's review the chaos.";
@@ -448,12 +451,8 @@
       function unlockAudio() {
         const AudioContextClass = window.AudioContext || window.webkitAudioContext;
         if (!AudioContextClass) return null;
-        if (!audioCtx) {
-          audioCtx = new AudioContextClass();
-        }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume().catch(() => {});
-        }
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
         return audioCtx;
       }
 
@@ -472,49 +471,37 @@
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.type = 'sine';
-
-            const startFreq = type === 'teleport' ? 440 : 340;
-            const endFreq = type === 'teleport' ? 140 : 105;
-
-            osc.frequency.setValueAtTime(startFreq, now);
-            osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.065);
-
+            osc.frequency.setValueAtTime(type === 'teleport' ? 440 : 340, now);
+            osc.frequency.exponentialRampToValueAtTime(type === 'teleport' ? 140 : 105, now + 0.065);
             gain.gain.setValueAtTime(0.001, now);
             gain.gain.linearRampToValueAtTime(0.45, now + 0.006);
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now);
             osc.stop(now + 0.08);
           } else if (type === 'premove') {
-            // Subtle high-tech click when queuing a pre-move
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.type = 'sine';
-            osc.frequency.setValueAtTime(520, now);
-            osc.frequency.exponentialRampToValueAtTime(280, now + 0.04);
-
+            osc.frequency.setValueAtTime(480, now);
+            osc.frequency.exponentialRampToValueAtTime(220, now + 0.045);
             gain.gain.setValueAtTime(0.001, now);
-            gain.gain.linearRampToValueAtTime(0.25, now + 0.004);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-
+            gain.gain.linearRampToValueAtTime(0.3, now + 0.005);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now);
-            osc.stop(now + 0.05);
+            osc.stop(now + 0.055);
           } else if (type === 'capture') {
             const osc = ctx.createOscillator();
             const gain = ctx.createGain();
             osc.type = 'triangle';
-
             osc.frequency.setValueAtTime(260, now);
             osc.frequency.exponentialRampToValueAtTime(60, now + 0.09);
-
             gain.gain.setValueAtTime(0.001, now);
             gain.gain.linearRampToValueAtTime(0.55, now + 0.005);
             gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-
             osc.connect(gain);
             gain.connect(ctx.destination);
             osc.start(now);
@@ -525,48 +512,40 @@
               const gain = ctx.createGain();
               osc.type = 'sine';
               const t = now + idx * 0.06;
-
               osc.frequency.setValueAtTime(freq, t);
               gain.gain.setValueAtTime(0.001, t);
               gain.gain.linearRampToValueAtTime(0.32, t + 0.01);
               gain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
-
               osc.connect(gain);
               gain.connect(ctx.destination);
               osc.start(t);
               osc.stop(t + 0.15);
             });
           } else if (type === 'checkmate-win') {
-            const notes = [523.25, 659.25, 783.99, 1046.50];
-            notes.forEach((freq, idx) => {
+            [523.25, 659.25, 783.99, 1046.50].forEach((freq, idx) => {
               const osc = ctx.createOscillator();
               const gain = ctx.createGain();
               osc.type = 'triangle';
               const t = now + idx * 0.075;
-
               osc.frequency.setValueAtTime(freq, t);
               gain.gain.setValueAtTime(0.001, t);
               gain.gain.linearRampToValueAtTime(0.35, t + 0.015);
               gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
-
               osc.connect(gain);
               gain.connect(ctx.destination);
               osc.start(t);
               osc.stop(t + 0.48);
             });
           } else if (type === 'checkmate-loss') {
-            const notes = [311.13, 220.00];
-            notes.forEach((freq, idx) => {
+            [311.13, 220.00].forEach((freq, idx) => {
               const osc = ctx.createOscillator();
               const gain = ctx.createGain();
               osc.type = 'sawtooth';
               const t = now + idx * 0.16;
-
               osc.frequency.setValueAtTime(freq, t);
               gain.gain.setValueAtTime(0.001, t);
               gain.gain.linearRampToValueAtTime(0.2, t + 0.02);
               gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
-
               osc.connect(gain);
               gain.connect(ctx.destination);
               osc.start(t);
@@ -575,11 +554,8 @@
           }
         };
 
-        if (ctx.state === 'suspended') {
-          ctx.resume().then(runSound).catch(() => {});
-        } else {
-          runSound();
-        }
+        if (ctx.state === 'suspended') ctx.resume().then(runSound).catch(() => {});
+        else runSound();
       }
 
       let moveHistory = [
@@ -639,24 +615,89 @@
       let highlights = [];
       let systemArrows = [];
       let rightDragStartSquare = null;
+      let leftMouseDownSquare = null;
 
-      // --- Pre-Move Visual Highlights ---
-      function renderPremoveSquares() {
+      // --- Chess.com Style Visual Premove Preview Board ---
+      // Builds a virtual preview board showing your premoves already moved!
+      function getPreviewPositionObject() {
+        const pos = {};
+        const files = 'abcdefgh';
+        for (let r = 1; r <= 8; r++) {
+          for (let f = 0; f < 8; f++) {
+            const sq = files[f] + r;
+            const piece = game.get(sq);
+            if (piece) {
+              pos[sq] = piece.color + piece.type.toUpperCase();
+            }
+          }
+        }
+        // Apply each queued premove visually so the piece sits on its destination square
+        premoveQueue.forEach(pm => {
+          if (pos[pm.from]) {
+            pos[pm.to] = pos[pm.from];
+            delete pos[pm.from];
+          }
+        });
+        return pos;
+      }
+
+      function syncBoardAndPremoveUI() {
+        if (premoveQueue.length > 0) {
+          board.position(getPreviewPositionObject(), false);
+        } else {
+          board.position(game.fen(), false);
+        }
+
         if (!boardWrapperEl) return;
+        const premoveSquares = new Set();
+        premoveQueue.forEach(pm => {
+          premoveSquares.add(pm.from);
+          premoveSquares.add(pm.to);
+        });
+
         boardWrapperEl.querySelectorAll('.square-55d63').forEach(el => {
           const sq = el.getAttribute('data-square');
-          const isPremoveSq = queuedPremove && (sq === queuedPremove.from || sq === queuedPremove.to);
-          el.classList.toggle('premove-sq', Boolean(isPremoveSq));
+          el.classList.toggle('premove-sq', premoveSquares.has(sq));
+          el.classList.toggle('selected-sq', sq === selectedSquare);
         });
       }
 
-      function clearPremove(updateText = false) {
-        if (!queuedPremove) return;
-        queuedPremove = null;
-        renderPremoveSquares();
-        if (updateText && isThinking) {
-          setStatus("Stockfish is thinking...", "#60a5fa");
+      function clearPremoves(restoreBoard = true) {
+        selectedSquare = null;
+        if (premoveQueue.length === 0) {
+          syncBoardAndPremoveUI();
+          return;
         }
+        premoveQueue = [];
+        if (restoreBoard) {
+          syncBoardAndPremoveUI();
+          if (isThinking) {
+            setStatus("Stockfish is thinking...", "#60a5fa");
+          }
+        }
+      }
+
+      function queuePremove(from, to) {
+        const enemyColor = playerColor === 'w' ? 'b' : 'w';
+        const previewPos = getPreviewPositionObject();
+        const movingCode = previewPos[from];
+        if (!movingCode || movingCode[0] !== playerColor) return false;
+
+        // Prevent premoving directly onto the enemy King
+        const realTarget = game.get(to);
+        if (realTarget && realTarget.type === 'k' && realTarget.color === enemyColor) {
+          setStatus(`Can't premove onto ${enemyColor === 'b' ? "Black's" : "White's"} King!`, "#f87171");
+          return false;
+        }
+
+        premoveQueue.push({ from, to });
+        selectedSquare = null;
+        syncBoardAndPremoveUI();
+        playChessSound('premove');
+
+        const chainText = premoveQueue.map(m => `${m.from}→${m.to}`).join(', ');
+        setStatus(`Premove queued (${chainText}) — Right-click to cancel`, "#fb7185");
+        return true;
       }
 
       function getGridMetrics() {
@@ -791,13 +832,14 @@
           if (e.button === 2) {
             e.stopPropagation();
             e.preventDefault();
-            // Right-clicking cancels any queued pre-move (just like Chess.com!)
-            if (queuedPremove) {
-              clearPremove(true);
+            // Right-clicking cancels all queued premoves & resets preview board immediately (just like Chess.com!)
+            if (premoveQueue.length > 0 || selectedSquare) {
+              clearPremoves(true);
             }
             rightDragStartSquare = coordsToSquare(e.clientX, e.clientY);
           } else if (e.button === 0) {
             clearUserAnnotations();
+            leftMouseDownSquare = coordsToSquare(e.clientX, e.clientY);
           }
         }, true);
 
@@ -818,6 +860,38 @@
               renderAnnotations();
             }
             rightDragStartSquare = null;
+          } else if (e.button === 0 && leftMouseDownSquare) {
+            // Support Chess.com style Click-to-Move & Click-to-Premove
+            const upSquare = coordsToSquare(e.clientX, e.clientY);
+            if (upSquare && upSquare === leftMouseDownSquare && !isPromoting && !isAnalysisMode && !isGameOver) {
+              const previewPos = getPreviewPositionObject();
+              const clickedPiece = previewPos[upSquare];
+
+              if (selectedSquare && selectedSquare !== upSquare) {
+                if (clickedPiece && clickedPiece[0] === playerColor) {
+                  // Switch selection to another friendly piece
+                  selectedSquare = upSquare;
+                  syncBoardAndPremoveUI();
+                } else {
+                  // Execute move or queue premove from selectedSquare -> upSquare
+                  const fromSq = selectedSquare;
+                  selectedSquare = null;
+                  if (isThinking || game.turn() !== playerColor) {
+                    queuePremove(fromSq, upSquare);
+                  } else {
+                    const ok = executePlayerMove(fromSq, upSquare);
+                    if (!ok) syncBoardAndPremoveUI();
+                  }
+                }
+              } else if (clickedPiece && clickedPiece[0] === playerColor) {
+                selectedSquare = (selectedSquare === upSquare) ? null : upSquare;
+                syncBoardAndPremoveUI();
+              } else {
+                selectedSquare = null;
+                syncBoardAndPremoveUI();
+              }
+            }
+            leftMouseDownSquare = null;
           }
         }, true);
       }
@@ -1048,7 +1122,7 @@
       function showGameOverScreen(icon, title, message, titleColor) {
         isGameOver = true;
         isThinking = false;
-        clearPremove(false);
+        clearPremoves(false);
         if (openAnalysisBtn) openAnalysisBtn.classList.remove('hidden');
         if (!overlayEl) return;
         modalIconEl.textContent = icon;
@@ -1062,7 +1136,7 @@
 
       function enterAnalysisMode() {
         isAnalysisMode = true;
-        clearPremove(false);
+        clearPremoves(false);
         hideGameOverScreen();
         if (analysisPanelEl) analysisPanelEl.classList.remove('hidden');
         if (undoBtn) undoBtn.classList.add('hidden');
@@ -1190,12 +1264,12 @@
 
       function triggerEngineCalculation() {
         isThinking = true;
-        setStatus(
-          queuedPremove
-            ? `Pre-move queued: ${queuedPremove.from} → ${queuedPremove.to} (Right-click to cancel)`
-            : "Stockfish is thinking... (Drag a piece to pre-move!)",
-          queuedPremove ? "#fb7185" : "#60a5fa"
-        );
+        if (premoveQueue.length > 0) {
+          const chainText = premoveQueue.map(m => `${m.from}→${m.to}`).join(', ');
+          setStatus(`Premove queued (${chainText}) — Right-click to cancel`, "#fb7185");
+        } else {
+          setStatus("Stockfish is thinking...", "#60a5fa");
+        }
         if (stockfish) {
           stockfish.postMessage('position fen ' + game.fen());
           stockfish.postMessage('go depth 12');
@@ -1205,7 +1279,7 @@
       function resetGame() {
         if (stockfish) stockfish.postMessage('stop');
         isThinking = false; isGameOver = false; isPromoting = false; pendingPromotion = null;
-        clearPremove(false);
+        clearPremoves(false);
         if (promoOverlayEl) promoOverlayEl.classList.add('hidden');
         latestWhiteCp = 20;
         exitAnalysisMode();
@@ -1235,8 +1309,8 @@
         resetGame();
       }
 
-      // --- Shared Move Execution (Used by both normal drops and queued pre-moves) ---
       function executePlayerMove(source, target) {
+        selectedSquare = null;
         const enemyColor = playerColor === 'w' ? 'b' : 'w';
         const sourcePiece = game.get(source);
         if (!sourcePiece || sourcePiece.color !== playerColor) return false;
@@ -1268,7 +1342,7 @@
         const legalMove = legalTestGame.move({ from: source, to: target });
         if (legalMove) {
           game.load(legalTestGame.fen());
-          board.position(game.fen(), false);
+          syncBoardAndPremoveUI();
           triggerStockfishTurn(legalMove.san, false, source, target, wasCapture || Boolean(legalMove.captured));
           return true;
         }
@@ -1297,7 +1371,7 @@
           return false;
         }
 
-        board.position(game.fen(), false);
+        syncBoardAndPremoveUI();
         triggerStockfishTurn(wasCapture ? `${pLetter}x${target}` : `${pLetter}${target}`, true, source, target, wasCapture);
         return true;
       }
@@ -1351,7 +1425,7 @@
               if (!isThinking) return;
               if (!moveStr || moveStr === '(none)') {
                 isThinking = false;
-                clearPremove(false);
+                clearPremoves(false);
                 if (game.in_check()) {
                   updateEvalBar(0, playerColor === 'w' ? 1 : -1);
                   playChessSound('checkmate-win');
@@ -1378,7 +1452,6 @@
                 mateIn: isMate ? (engineSide === 'w' ? 1 : -1) : null,
                 classification: null
               });
-              board.position(game.fen(), false);
               isThinking = false;
 
               if (isMate) playChessSound('checkmate-loss');
@@ -1386,25 +1459,27 @@
               else if (wasCapture) playChessSound('capture');
               else playChessSound('move');
 
-              updateStatus();
-
-              // Execute Queued Pre-move automatically if game isn't over
-              if (!isGameOver && queuedPremove) {
-                const pm = queuedPremove;
-                clearPremove(false);
-                setTimeout(() => {
-                  const pieceAtFrom = game.get(pm.from);
-                  if (pieceAtFrom && pieceAtFrom.color === playerColor) {
-                    const ok = executePlayerMove(pm.from, pm.to);
-                    if (!ok) {
-                      board.position(game.fen(), false);
-                      updateStatus();
-                    }
-                  } else {
-                    setStatus("Pre-move canceled (piece was captured)!", "#fb923c");
+              // Execute the next queued premove immediately like Chess.com!
+              if (!isGameOver && premoveQueue.length > 0) {
+                const nextPm = premoveQueue.shift();
+                const pieceAtFrom = game.get(nextPm.from);
+                if (pieceAtFrom && pieceAtFrom.color === playerColor) {
+                  const ok = executePlayerMove(nextPm.from, nextPm.to);
+                  if (!ok) {
+                    clearPremoves(true);
+                    updateStatus();
                   }
-                }, 40);
+                  return;
+                } else {
+                  // Piece was captured by Stockfish—cancel remaining premoves
+                  clearPremoves(true);
+                  setStatus("Premove canceled (piece was captured)!", "#fb923c");
+                  return;
+                }
               }
+
+              syncBoardAndPremoveUI();
+              updateStatus();
             }
           };
           stockfish.postMessage('uci');
@@ -1419,7 +1494,7 @@
         unlockAudio();
         if (isPromoting || isAnalysisMode || isGameOver) return false;
         if (piece[0] !== playerColor) return false;
-        // Allow grabbing your own piece both on your turn AND while Stockfish is thinking (to pre-move!)
+        selectedSquare = source;
         return true;
       }
 
@@ -1464,7 +1539,7 @@
         const legalMove = tempGame.move({ from: source, to: target, promotion: promoType });
         if (legalMove) {
           game.load(tempGame.fen());
-          board.position(game.fen());
+          syncBoardAndPremoveUI();
           triggerStockfishTurn(legalMove.san, false, source, target, hadTargetPiece);
           return;
         }
@@ -1481,7 +1556,7 @@
           setStatus("Invalid board state for engine!", "#f87171");
           return;
         }
-        board.position(game.fen());
+        syncBoardAndPremoveUI();
         const promoLetters = { q: 'Q', n: 'N', b: 'B', r: 'R' };
         triggerStockfishTurn(`${hadTargetPiece ? `${source[0]}x${target}` : target}=${promoLetters[promoType]}`, true, source, target, hadTargetPiece);
       }
@@ -1491,21 +1566,12 @@
       function onDrop(source, target) {
         if (source === target) return 'snapback';
 
-        // If Stockfish is currently thinking, queue this move as a Pre-Move!
+        // During Stockfish's turn, queue a Chess.com-style visual premove!
         if (isThinking || game.turn() !== playerColor) {
-          const enemyColor = playerColor === 'w' ? 'b' : 'w';
-          const targetPiece = game.get(target);
-          if (targetPiece && targetPiece.type === 'k' && targetPiece.color === enemyColor) {
-            setStatus(`Can't pre-move onto ${enemyColor === 'b' ? "Black's" : "White's"} King!`, "#f87171");
-            return 'snapback';
-          }
-
-          queuedPremove = { from: source, to: target };
-          renderPremoveSquares();
-          playChessSound('premove');
-          setStatus(`Pre-move queued: ${source} → ${target} (Right-click to cancel)`, "#fb7185");
-          // Snap piece back to its real square visually until Stockfish moves
-          return 'snapback';
+          queuePremove(source, target);
+          // Return 'trash' or update in onSnapEnd so chessboard.js doesn't snap it back
+          setTimeout(syncBoardAndPremoveUI, 0);
+          return;
         }
 
         const success = executePlayerMove(source, target);
@@ -1514,8 +1580,7 @@
 
       function onSnapEnd() {
         if (!isPromoting) {
-          board.position(game.fen(), false);
-          renderPremoveSquares();
+          syncBoardAndPremoveUI();
         }
       }
 
@@ -1536,7 +1601,7 @@
           setStatus("Draw!", "#facc15");
           showGameOverScreen("🤝", "Draw!", "The game ended in a draw.", "#facc15");
         } else {
-          setStatus(game.in_check() ? "You are in Check! Teleport out of it!" : `Your turn (${colorName}) - Drag anywhere!`, game.in_check() ? "#fb923c" : "#4ade80");
+          setStatus(game.in_check() ? "You are in Check! Teleport out of it!" : `Your turn (${colorName}) - Drag or click anywhere!`, game.in_check() ? "#fb923c" : "#4ade80");
         }
       }
 
@@ -1554,7 +1619,7 @@
         undoBtn.onclick = () => {
           const minLen = playerColor === 'w' ? 1 : 2;
           if (isPromoting || isAnalysisMode || moveHistory.length <= minLen) return;
-          clearPremove(false);
+          clearPremoves(false);
           if (isThinking && stockfish) { stockfish.postMessage('stop'); isThinking = false; }
           isGameOver = false;
           if (openAnalysisBtn) openAnalysisBtn.classList.add('hidden');
@@ -1564,7 +1629,7 @@
           while (moveHistory.length > minLen && moveHistory[moveHistory.length - 1].fen.split(' ')[1] !== playerColor) moveHistory.pop();
           const targetEntry = moveHistory[moveHistory.length - 1];
           game.load(targetEntry.fen);
-          board.position(targetEntry.fen);
+          syncBoardAndPremoveUI();
           updateEvalBar(targetEntry.evalCp, targetEntry.mateIn);
           playChessSound('move');
           updateStatus();
@@ -1602,5 +1667,6 @@
     else startApp();
   </script>
 </body>
+</html>
 </html>
 </html>
