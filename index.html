@@ -1,188 +1,179 @@
 <!DOCTYPE html>
 <html lang="en">
-
-  <head>
-    <meta charset="UTF-8">
-    <title>Chess agaisnt stockfish</title>
-    <link rel="stylesheet" href="./style.css">
-
-  </head>
-    
-  <body>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chaos Chess vs. Stockfish</title>
   <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
-<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
-<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+  <script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <h2>Chaos Chess vs. Stockfish</h2>
+    <p class="subtitle">Left-drag to teleport your pieces. Right-drag to draw arrows.</p>
 
-<div class="container">
-  <h2>Chaos Chess vs. Stockfish</h2>
-  <p class="subtitle">Left-drag to teleport your pieces. Right-drag to draw arrows.</p>
-
-  <!-- Play As White / Black Selector -->
-  <div class="side-selector">
-    <span class="side-label">Play as:</span>
-    <button id="playWhiteBtn" class="side-btn active">♔ White</button>
-    <button id="playBlackBtn" class="side-btn">♚ Black</button>
-  </div>
-  
-  <div class="game-area">
-    <!-- Evaluation Bar -->
-    <div class="eval-bar-container" title="Position Evaluation">
-      <div id="evalFill" class="eval-fill" style="height: 50%;"></div>
-      <span id="evalText" class="eval-text">0.0</span>
+    <!-- Play As White / Black Selector -->
+    <div class="side-selector">
+      <span class="side-label">Play as:</span>
+      <button id="playWhiteBtn" class="side-btn active">♔ White</button>
+      <button id="playBlackBtn" class="side-btn">♚ Black</button>
     </div>
-
-    <div id="boardWrapper" class="board-wrapper">
-      <div id="board"></div>
-
-      <!-- Square Move Classification Badge -->
-      <div id="boardBadge" class="board-badge hidden">★</div>
-
-      <!-- SVG Overlay for Right-Click & Engine Arrows -->
-      <svg id="arrowOverlay" class="arrow-overlay" viewBox="0 0 460 460"></svg>
-
-      <!-- Pawn Promotion Picker Overlay (Images update dynamically for White or Black) -->
-      <div id="promoOverlay" class="overlay hidden">
-        <div class="promo-modal">
-          <h4>Choose Promotion</h4>
-          <div class="promo-choices">
-            <button class="promo-btn" data-piece="q" title="Queen">
-              <img id="promoImgQ" src="https://chessboardjs.com/img/chesspieces/wikipedia/wQ.png" alt="Queen">
-              <span>Queen</span>
-            </button>
-            <button class="promo-btn" data-piece="n" title="Knight">
-              <img id="promoImgN" src="https://chessboardjs.com/img/chesspieces/wikipedia/wN.png" alt="Knight">
-              <span>Knight</span>
-            </button>
-            <button class="promo-btn" data-piece="b" title="Bishop">
-              <img id="promoImgB" src="https://chessboardjs.com/img/chesspieces/wikipedia/wB.png" alt="Bishop">
-              <span>Bishop</span>
-            </button>
-            <button class="promo-btn" data-piece="r" title="Rook">
-              <img id="promoImgR" src="https://chessboardjs.com/img/chesspieces/wikipedia/wR.png" alt="Rook">
-              <span>Rook</span>
-            </button>
-          </div>
-        </div>
+    
+    <div class="game-area">
+      <!-- Evaluation Bar -->
+      <div class="eval-bar-container" title="Position Evaluation">
+        <div id="evalFill" class="eval-fill" style="height: 50%;"></div>
+        <span id="evalText" class="eval-text">0.0</span>
       </div>
 
-      <!-- Game Over / Checkmate Overlay -->
-      <div id="gameOverOverlay" class="overlay hidden">
-        <div class="modal">
-          <div id="modalIcon" class="modal-icon">👑</div>
-          <h3 id="modalTitle">Checkmate!</h3>
-          <p id="modalMessage">You defeated Stockfish!</p>
-          <div class="modal-buttons">
-            <button id="analyzeBtn" class="analyze-btn">Game Review</button>
-            <button id="playAgainBtn">Play Again</button>
-            <button id="closeModalBtn" class="secondary-btn">View Board</button>
-          </div>
-        </div>
-      </div>
-    </div>
+      <div id="boardWrapper" class="board-wrapper">
+        <div id="board"></div>
 
-    <!-- Chess.com Style Game Review Panel -->
-    <div id="analysisPanel" class="analysis-panel hidden">
-      <!-- Top Bar -->
-      <div class="review-topbar">
-        <button id="backToSummaryBtn" class="topbar-back hidden" title="Back to Summary">←</button>
-        <div class="topbar-title">
-          <span class="review-lens">🔍</span>
-          <span>Game Review</span>
-        </div>
-        <span id="analysisCounter" class="move-counter">Summary</span>
-      </div>
+        <!-- Square Move Classification Badge -->
+        <div id="boardBadge" class="board-badge hidden">★</div>
 
-      <!-- Coach Avatar + Speech Bubble -->
-      <div class="coach-section">
-        <div class="coach-avatar">
-          <svg viewBox="0 0 64 64" width="48" height="48">
-            <circle cx="32" cy="32" r="30" fill="#3a3834"/>
-            <path d="M14 58 C14 45, 50 45, 50 58" fill="#8b1e24"/>
-            <circle cx="32" cy="27" r="13" fill="#f2c6a0"/>
-            <path d="M19 24 C19 13, 45 13, 45 24 C43 18, 21 18, 19 24 Z" fill="#3b2f2f"/>
-            <path d="M24 33 Q32 41 40 33 L38 38 Q32 43 26 38 Z" fill="#3b2f2f"/>
-            <rect x="21" y="23" width="9" height="6" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-            <rect x="34" y="23" width="9" height="6" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.6"/>
-            <line x1="30" y1="26" x2="34" y2="26" stroke="#ffffff" stroke-width="1.6"/>
-            <path d="M28 33 Q32 36 36 33" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <div class="coach-bubble">
-          <p id="coachSpeech">You warped reality and beat Stockfish! Let's see what happened.</p>
-        </div>
-      </div>
+        <!-- SVG Overlay for Right-Click & Engine Arrows -->
+        <svg id="arrowOverlay" class="arrow-overlay" viewBox="0 0 460 460"></svg>
 
-      <!-- Evaluation Graph with Colored Dots -->
-      <div class="graph-wrapper" title="Hover to inspect +x evaluation, click to jump to move">
-        <canvas id="evalGraph" width="310" height="58"></canvas>
-        <div id="graphTooltip" class="graph-tooltip hidden">0.0</div>
-      </div>
-
-      <!-- VIEW 1: Chess.com Game Review Summary Breakdown -->
-      <div id="reviewSummaryView" class="review-summary-view">
-        <div class="summary-grid-row players-row">
-          <span class="row-label">Players</span>
-          <div class="player-col">
-            <span id="whitePlayerName" class="player-name">GuiMac1</span>
-            <div class="player-avatar white-pawn-box">
-              <img src="https://chessboardjs.com/img/chesspieces/wikipedia/wP.png" alt="White">
-            </div>
-          </div>
-          <div class="player-col">
-            <span id="blackPlayerName" class="player-name">Stockfish</span>
-            <div class="player-avatar black-pawn-box">
-              <img src="https://chessboardjs.com/img/chesspieces/wikipedia/bP.png" alt="Black">
+        <!-- Pawn Promotion Picker Overlay -->
+        <div id="promoOverlay" class="overlay hidden">
+          <div class="promo-modal">
+            <h4>Choose Promotion</h4>
+            <div class="promo-choices">
+              <button class="promo-btn" data-piece="q" title="Queen">
+                <img id="promoImgQ" src="https://chessboardjs.com/img/chesspieces/wikipedia/wQ.png" alt="Queen">
+                <span>Queen</span>
+              </button>
+              <button class="promo-btn" data-piece="n" title="Knight">
+                <img id="promoImgN" src="https://chessboardjs.com/img/chesspieces/wikipedia/wN.png" alt="Knight">
+                <span>Knight</span>
+              </button>
+              <button class="promo-btn" data-piece="b" title="Bishop">
+                <img id="promoImgB" src="https://chessboardjs.com/img/chesspieces/wikipedia/wB.png" alt="Bishop">
+                <span>Bishop</span>
+              </button>
+              <button class="promo-btn" data-piece="r" title="Rook">
+                <img id="promoImgR" src="https://chessboardjs.com/img/chesspieces/wikipedia/wR.png" alt="Rook">
+                <span>Rook</span>
+              </button>
             </div>
           </div>
         </div>
 
-        <div class="summary-grid-row accuracy-summary-row">
-          <span class="row-label">Accuracy</span>
-          <div class="acc-pill white-acc-pill" id="whiteAccuracy">92.4</div>
-          <div class="acc-pill black-acc-pill" id="blackAccuracy">78.1</div>
-        </div>
-
-        <div class="summary-divider"></div>
-
-        <div id="breakdownTable" class="breakdown-table"></div>
-
-        <div class="start-review-footer">
-          <button id="startReviewBtn" class="start-review-btn">Start Review</button>
+        <!-- Game Over / Checkmate Overlay -->
+        <div id="gameOverOverlay" class="overlay hidden">
+          <div class="modal">
+            <div id="modalIcon" class="modal-icon">👑</div>
+            <h3 id="modalTitle">Checkmate!</h3>
+            <p id="modalMessage">You defeated Stockfish!</p>
+            <div class="modal-buttons">
+              <button id="analyzeBtn" class="analyze-btn">Game Review</button>
+              <button id="playAgainBtn">Play Again</button>
+              <button id="closeModalBtn" class="secondary-btn">View Board</button>
+            </div>
+          </div>
         </div>
       </div>
 
-      <!-- VIEW 2: Move-by-Move Review List -->
-      <div id="reviewMovesView" class="review-moves-view hidden">
-        <div class="engine-line-box">
-          <span id="engineScorePill" class="engine-pill">+0.2</span>
-          <span id="engineBestMove" class="engine-text">Best: e2 → e4</span>
+      <!-- Chess.com Style Game Review Panel -->
+      <div id="analysisPanel" class="analysis-panel hidden">
+        <div class="review-topbar">
+          <button id="backToSummaryBtn" class="topbar-back hidden" title="Back to Summary">←</button>
+          <div class="topbar-title">
+            <span class="review-lens">🔍</span>
+            <span>Game Review</span>
+          </div>
+          <span id="analysisCounter" class="move-counter">Summary</span>
         </div>
 
-        <div id="moveList" class="move-list"></div>
+        <div class="coach-section">
+          <div class="coach-avatar">
+            <svg viewBox="0 0 64 64" width="48" height="48">
+              <circle cx="32" cy="32" r="30" fill="#3a3834"/>
+              <path d="M14 58 C14 45, 50 45, 50 58" fill="#8b1e24"/>
+              <circle cx="32" cy="27" r="13" fill="#f2c6a0"/>
+              <path d="M19 24 C19 13, 45 13, 45 24 C43 18, 21 18, 19 24 Z" fill="#3b2f2f"/>
+              <path d="M24 33 Q32 41 40 33 L38 38 Q32 43 26 38 Z" fill="#3b2f2f"/>
+              <rect x="21" y="23" width="9" height="6" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+              <rect x="34" y="23" width="9" height="6" rx="1.5" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+              <line x1="30" y1="26" x2="34" y2="26" stroke="#ffffff" stroke-width="1.6"/>
+              <path d="M28 33 Q32 36 36 33" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div class="coach-bubble">
+            <p id="coachSpeech">You warped reality and beat Stockfish! Let's see what happened.</p>
+          </div>
+        </div>
 
-        <div class="nav-controls">
-          <button id="firstMoveBtn" class="nav-btn" title="Start (Home)">⏮</button>
-          <button id="prevMoveBtn" class="nav-btn" title="Previous (Left Arrow)">◀</button>
-          <button id="nextMoveBtn" class="nav-btn" title="Next (Right Arrow)">▶</button>
-          <button id="lastMoveBtn" class="nav-btn" title="End (End)">⏭</button>
+        <div class="graph-wrapper" title="Hover to inspect +x evaluation, click to jump to move">
+          <canvas id="evalGraph" width="310" height="58"></canvas>
+          <div id="graphTooltip" class="graph-tooltip hidden">0.0</div>
+        </div>
+
+        <div id="reviewSummaryView" class="review-summary-view">
+          <div class="summary-grid-row players-row">
+            <span class="row-label">Players</span>
+            <div class="player-col">
+              <span id="whitePlayerName" class="player-name">GuiMac1</span>
+              <div class="player-avatar white-pawn-box">
+                <img src="https://chessboardjs.com/img/chesspieces/wikipedia/wP.png" alt="White">
+              </div>
+            </div>
+            <div class="player-col">
+              <span id="blackPlayerName" class="player-name">Stockfish</span>
+              <div class="player-avatar black-pawn-box">
+                <img src="https://chessboardjs.com/img/chesspieces/wikipedia/bP.png" alt="Black">
+              </div>
+            </div>
+          </div>
+
+          <div class="summary-grid-row accuracy-summary-row">
+            <span class="row-label">Accuracy</span>
+            <div class="acc-pill white-acc-pill" id="whiteAccuracy">92.4</div>
+            <div class="acc-pill black-acc-pill" id="blackAccuracy">78.1</div>
+          </div>
+
+          <div class="summary-divider"></div>
+
+          <div id="breakdownTable" class="breakdown-table"></div>
+
+          <div class="start-review-footer">
+            <button id="startReviewBtn" class="start-review-btn">Start Review</button>
+          </div>
+        </div>
+
+        <div id="reviewMovesView" class="review-moves-view hidden">
+          <div class="engine-line-box">
+            <span id="engineScorePill" class="engine-pill">+0.2</span>
+            <span id="engineBestMove" class="engine-text">Best: e2 → e4</span>
+          </div>
+
+          <div id="moveList" class="move-list"></div>
+
+          <div class="nav-controls">
+            <button id="firstMoveBtn" class="nav-btn" title="Start (Home)">⏮</button>
+            <button id="prevMoveBtn" class="nav-btn" title="Previous (Left Arrow)">◀</button>
+            <button id="nextMoveBtn" class="nav-btn" title="Next (Right Arrow)">▶</button>
+            <button id="lastMoveBtn" class="nav-btn" title="End (End)">⏭</button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-  
-  <div class="controls">
-    <div id="status">Your turn (White) - Drag anywhere!</div>
-    <div class="btn-group">
-      <button id="undoBtn" class="secondary-btn">Undo</button>
-      <button id="openAnalysisBtn" class="analyze-btn hidden">Game Review</button>
-      <button id="resetBtn">Reset Board</button>
-      <button id="fullscreenBtn" class="secondary-btn">Fullscreen</button>
+    
+    <div class="controls">
+      <div id="status">Your turn (White) - Drag anywhere!</div>
+      <div class="btn-group">
+        <button id="undoBtn" class="secondary-btn">Undo</button>
+        <button id="openAnalysisBtn" class="analyze-btn hidden">Game Review</button>
+        <button id="resetBtn">Reset Board</button>
+        <button id="fullscreenBtn" class="secondary-btn">Fullscreen</button>
+      </div>
     </div>
   </div>
-</div>
-    <script  src="./script.js"></script>
 
-  </body>
-  
+  <script src="script.js"></script>
+</body>
 </html>
